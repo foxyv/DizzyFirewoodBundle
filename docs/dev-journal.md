@@ -573,3 +573,17 @@ There is no unit test: it is in the code that talks to Unity.
 **Fix.** The patch keeps the look on a button that is not an item, not a bunk (`GPButtonBed`) and not a surface that takes placed items (`allowPlacingItems`). That is the game's own test for letting a held item aim at a control, minus placement surfaces. The held hook and line path already kept non-item controls.
 
 **Not covered.** No test: the look path needs the game. Only a firewood bundle on a ladder was tried in play.
+
+## J-042: Adding a held bundle to a pile logged a NullReferenceException
+
+- **Date:** 2026-12-15
+- **Version:** —
+- **Status:** Fixed
+
+**Problem.** A player's log showed `NullReferenceException` in `GoPointer.LateUpdate` right after each "Added to the firewood bundle" line, and after adding dates.
+
+**Cause.** From the decompiled method: on an alt click the game calls `heldItem.OnAltActivate()` and then `heldItem.OnAltActivate(this)`. `AddHeldToPile` runs inside the first call and drops the held bundle (`GoPointer.DropItem`), so `heldItem` is null for the second. Seen again in play on the released 0.15.9, for firewood and a banana bunch, at IL offset 0x0b10; the report's was 0x0b39. Both are past the end of the unpatched method (0x0992 bytes), so the offsets are presumably from the method as patched by each set of mods.
+
+**Fix.** `DroppedByAltClickPatch`, a transpiler on `GoPointer.LateUpdate`, replaces `OnAltActivate(GoPointer)` calls with a null-checked call. It logs a warning if it finds none.
+
+**Not covered.** No test: the click path needs the game. Anything after the throw in that frame was skipped before, which was only the alt-held calls.
