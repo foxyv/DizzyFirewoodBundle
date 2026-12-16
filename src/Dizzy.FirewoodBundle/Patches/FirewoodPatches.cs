@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Reflection;
+using System.Reflection.Emit;
 using HarmonyLib;
 using UnityEngine;
 
@@ -636,6 +637,43 @@ namespace Dizzy.FirewoodBundle
         {
             FirewoodBundleBuilder.SyncOutline(__instance as ShipItem);
             HookLineBuilder.SyncOutline(__instance as ShipItem);
+        }
+    }
+
+    // On an alt click the game calls heldItem.OnAltActivate() and then, without looking again,
+    // heldItem.OnAltActivate(this). Putting a held bundle on a pile uses it up and drops it in
+    // the first call, so the second one threw a NullReferenceException.
+    [HarmonyPatch(typeof(GoPointer), "LateUpdate")]
+    internal static class DroppedByAltClickPatch
+    {
+        // modcheck-ignore: SW208 instructions is Harmony's own transpiler argument
+        private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
+        {
+            MethodInfo second = AccessTools.Method(
+                typeof(GoPointerButton),
+                nameof(GoPointerButton.OnAltActivate),
+                new[] { typeof(GoPointer) });
+            MethodInfo guarded = AccessTools.Method(typeof(DroppedByAltClickPatch), nameof(ActivateIfThere));
+            int replaced = 0;
+            foreach (CodeInstruction code in instructions)
+            {
+                if (code.Calls(second))
+                {
+                    code.opcode = OpCodes.Call;
+                    code.operand = guarded;
+                    replaced++;
+                }
+                yield return code;
+            }
+
+            if (replaced == 0)
+                Plugin.Log.LogWarning("GoPointer.LateUpdate has changed. Adding to a bundle may log a NullReferenceException.");
+        }
+
+        private static void ActivateIfThere(GoPointerButton button, GoPointer pointer)
+        {
+            if (button != null)
+                button.OnAltActivate(pointer);
         }
     }
 
